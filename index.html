@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Inventario Full — Mapa de Calor</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg: #0a0a12;
+    --card: #12121e;
+    --border: #1a1a2e;
+    --text: #e0e0e0;
+    --muted: #666;
+    --dim: #444;
+    --sin-stock: #ff4757;
+    --critico: #ff6b6b;
+    --bajo: #ffc048;
+    --ok: #51cf66;
+    --sobre: #74b9ff;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    padding: 24px;
+    min-height: 100vh;
+  }
+
+  h1 {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+  }
+
+  .header { margin-bottom: 32px; }
+  .header-top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; }
+  .pulse-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--ok);
+    box-shadow: 0 0 12px var(--ok);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+  .header-status { font-size: 12px; color: var(--muted); margin-left: auto; }
+  .header-sub { font-size: 13px; color: #555; }
+
+  .summary {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 12px;
+    margin-bottom: 28px;
+  }
+  @media (max-width: 768px) { .summary { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 480px) { .summary { grid-template-columns: repeat(2, 1fr); } }
+  .summary-card {
+    background: var(--card);
+    border-radius: 10px;
+    padding: 16px 18px;
+    text-align: center;
+    transition: transform 0.2s;
+  }
+  .summary-card:hover { transform: translateY(-2px); }
+  .summary-num { font-size: 32px; font-weight: 700; font-family: 'Space Grotesk', sans-serif; }
+  .summary-label { font-size: 11px; opacity: 0.8; margin-top: 4px; text-transform: uppercase; letter-spacing: 1px; }
+
+  .controls { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; align-items: center; }
+  .controls input, .controls select {
+    background: var(--card);
+    border: 1px solid #2a2a3e;
+    border-radius: 8px;
+    padding: 10px 16px;
+    color: var(--text);
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+  }
+  .controls input:focus, .controls select:focus { border-color: var(--sobre); }
+  .controls input { width: 240px; }
+  .product-count { font-size: 12px; color: #555; margin-left: auto; }
+  .refresh-btn {
+    background: transparent;
+    border: 1px solid #2a2a3e;
+    border-radius: 8px;
+    padding: 10px 16px;
+    color: var(--sobre);
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .refresh-btn:hover { background: #1d3a6b22; border-color: var(--sobre); }
+
+  .heatmap {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 480px) { .heatmap { grid-template-columns: 1fr; } }
+
+  .product-card {
+    border-radius: 10px;
+    padding: 14px 18px;
+    position: relative;
+    overflow: hidden;
+    transition: all 0.25s ease;
+    cursor: default;
+  }
+  .product-card:hover { transform: translateY(-1px); box-shadow: 0 4px 20px rgba(0,0,0,0.3); }
+  .product-card .glow {
+    position: absolute;
+    top: 0; right: 0;
+    width: 60px; height: 60px;
+    border-radius: 50%;
+    transform: translate(30%, -30%);
+  }
+
+  .card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }
+  .card-name { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
+  .card-meta { font-size: 11px; color: var(--muted); }
+  .card-badge {
+    font-size: 10px;
+    padding: 3px 8px;
+    border-radius: 20px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+  }
+
+  .card-stock { display: flex; align-items: baseline; gap: 6px; margin-bottom: 10px; }
+  .card-stock-num { font-size: 28px; font-weight: 700; font-family: 'Space Grotesk', sans-serif; }
+  .card-stock-range { font-size: 12px; color: #555; }
+
+  .bar-container { position: relative; height: 6px; background: rgba(10,10,18,0.6); border-radius: 3px; }
+  .bar-fill { position: absolute; left: 0; top: 0; height: 100%; border-radius: 3px; transition: width 0.4s ease; }
+  .bar-marker { position: absolute; top: -3px; width: 1px; height: 12px; }
+  .card-footer { display: flex; justify-content: space-between; margin-top: 6px; font-size: 9px; color: var(--dim); }
+
+  .loading { text-align: center; padding: 60px; color: var(--muted); font-size: 14px; }
+  .loading .spinner {
+    width: 40px; height: 40px;
+    border: 3px solid #2a2a3e;
+    border-top-color: var(--sobre);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    margin: 0 auto 16px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .error-box {
+    background: linear-gradient(135deg, #2d1b1b, #12121e);
+    border: 1px solid var(--critico);
+    border-radius: 12px;
+    padding: 20px 24px;
+    margin-bottom: 28px;
+  }
+  .error-box h3 { color: var(--critico); font-size: 14px; margin-bottom: 8px; }
+  .error-box p { color: #888; font-size: 13px; line-height: 1.6; }
+
+  .timer-bar { height: 2px; background: #2a2a3e; border-radius: 1px; margin-bottom: 20px; overflow: hidden; }
+  .timer-fill { height: 100%; background: var(--sobre); border-radius: 1px; transition: width 1s linear; }
+
+  .edit-overlay {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+  }
+  .edit-modal {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    width: 340px;
+    max-width: 90vw;
+  }
+  .edit-modal h3 { font-family: 'Space Grotesk', sans-serif; font-size: 16px; margin-bottom: 16px; }
+  .edit-field { margin-bottom: 12px; }
+  .edit-field label {
+    display: block;
+    font-size: 10px;
+    color: #888;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 4px;
+  }
+  .edit-field input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid #2a2a3e;
+    border-radius: 6px;
+    padding: 10px;
+    color: var(--text);
+    font-size: 14px;
+    font-family: inherit;
+    outline: none;
+  }
+  .edit-buttons { display: flex; gap: 8px; margin-top: 16px; }
+  .edit-buttons button {
+    flex: 1;
+    padding: 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    border: none;
+  }
+  .btn-save { background: var(--ok); color: var(--bg); }
+  .btn-cancel { background: transparent; color: #888; border: 1px solid #2a2a3e !important; }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <div class="loading">
+    <div class="spinner"></div>
+    Cargando...
+  </div>
+</div>
+
+<script>
+const BACKEND_URL = "http://localhost:3000";
+const REFRESH_SECONDS = 30;
+
+let products = [];
+let filter = "todos";
+let warehouseFilter = "todos";
+let sortBy = "status";
+let search = "";
+let editingProduct = null;
+let lastUpdate = null;
+let timerProgress = 0;
+let timerInterval = null;
+let errorMsg = null;
+let isLoading = true;
+let isConfigured = true;
+
+function checkConfig() {
+  return true;
+}
+
+async function fetchInventory() {
+  try {
+    isLoading = products.length === 0;
+    errorMsg = null;
+    render();
+
+    const response = await fetch(`${BACKEND_URL}/api/inventory`, { cache: "no-store" });
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data?.error || `Error HTTP ${response.status}`);
+    }
+
+    if (Array.isArray(data)) {
+      products = data;
+    } else if (Array.isArray(data.products)) {
+      products = data.products;
+    } else if (data.ok && Array.isArray(data.data)) {
+      products = data.data;
+    } else {
+      throw new Error("El backend no regreso una lista de productos.");
+    }
+
+    lastUpdate = new Date();
+    isLoading = false;
+    render();
+  } catch (err) {
+    console.error("Error fetching inventory:", err);
+    errorMsg = err.message || "No se pudo conectar al backend";
+    isLoading = false;
+    render();
+  }
+}
+
+function getStatus(stock, min, max) {
+  if (stock === 0) return { level: "sin_stock", label: "Sin Stock", color: "var(--sin-stock)", bg: "linear-gradient(135deg, #1a1a2e, #2d1b3d)" };
+  if (stock < min * 0.5) return { level: "critico", label: "Critico", color: "var(--critico)", bg: "linear-gradient(135deg, #4a1a1a, #6b1d1d)" };
+  if (stock < min) return { level: "bajo", label: "Bajo", color: "var(--bajo)", bg: "linear-gradient(135deg, #4a3518, #6b4a1d)" };
+  if (stock <= max) return { level: "ok", label: "OK", color: "var(--ok)", bg: "linear-gradient(135deg, #1a3d25, #1d4a2a)" };
+  return { level: "sobre", label: "Sobrestock", color: "var(--sobre)", bg: "linear-gradient(135deg, #182d4a, #1d3a6b)" };
+}
+
+const statusOrder = { sin_stock: 0, critico: 1, bajo: 2, ok: 3, sobre: 4 };
+
+function getBarWidth(val, max) {
+  if (!max || max <= 0) return 0;
+  return Math.min((val / (max * 1.3)) * 100, 100);
+}
+
+function getFilteredProducts() {
+  let list = products.slice();
+  if (warehouseFilter !== "todos") list = list.filter(function(p) { return p.warehouse === warehouseFilter; });
+  if (filter !== "todos") list = list.filter(function(p) { return p.category === filter; });
+  if (search) {
+    var s = search.toLowerCase();
+    list = list.filter(function(p) {
+      return (p.name || "").toLowerCase().includes(s) || (p.sku || "").toLowerCase().includes(s);
+    });
+  }
+  list.sort(function(a, b) {
+    if (sortBy === "status") return statusOrder[getStatus(a.stock, a.min, a.max).level] - statusOrder[getStatus(b.stock, b.min, b.max).level];
+    if (sortBy === "name") return (a.name || "").localeCompare(b.name || "");
+    if (sortBy === "stock") return a.stock - b.stock;
+    return 0;
+  });
+  return list;
+}
+
+function getSummary() {
+  var counts = { sin_stock: 0, critico: 0, bajo: 0, ok: 0, sobre: 0 };
+  var list = products;
+  if (warehouseFilter !== "todos") list = list.filter(function(p) { return p.warehouse === warehouseFilter; });
+  list.forEach(function(p) { counts[getStatus(p.stock, p.min, p.max).level]++; });
+  return counts;
+}
+
+function getCategories() {
+  var cats = ["todos"];
+  var seen = {};
+  products.forEach(function(p) {
+    if (!seen[p.category]) {
+      seen[p.category] = true;
+      cats.push(p.category);
+    }
+  });
+  return cats;
+}
+
+function startTimer() {
+  if (timerInterval) clearInterval(timerInterval);
+  timerProgress = 0;
+  timerInterval = setInterval(function() {
+    timerProgress += (1 / REFRESH_SECONDS) * 100;
+    if (timerProgress >= 100) {
+      timerProgress = 0;
+      fetchInventory();
+    }
+    var bar = document.getElementById("timer-fill");
+    if (bar) bar.style.width = timerProgress + "%";
+  }, 1000);
+}
+
+function render() {
+  var app = document.getElementById("app");
+  var filtered = getFilteredProducts();
+  var summary = getSummary();
+  var categories = getCategories();
+
+  var html = "";
+
+  html += '<div class="header">';
+  html += '<div class="header-top">';
+  html += '<div class="pulse-dot"></div>';
+  html += '<h1>Inventario Full</h1>';
+  html += '<span class="header-status">';
+  if (lastUpdate) {
+    html += "Ultima actualizacion: " + lastUpdate.toLocaleTimeString("es-MX") + " · Auto-refresh " + REFRESH_SECONDS + "s";
+  } else {
+    html += "Conectando al backend...";
+  }
+  html += '</span></div>';
+  html += '<p class="header-sub">Mapa de calor de existencias · usando backend local</p>';
+  html += '</div>';
+
+  if (errorMsg) {
+    html += '<div class="error-box">';
+    html += '<h3>Error de conexion</h3>';
+    html += '<p>' + errorMsg + '</p>';
+    html += '<p style="margin-top:8px">Asegurate de tener prendido el backend con <code>node server.js</code> dentro de la carpeta <code>odoo-backend</code>.</p>';
+    html += '</div>';
+  }
+
+  if (!isLoading) {
+    html += '<div class="timer-bar"><div class="timer-fill" id="timer-fill" style="width:' + timerProgress + '%"></div></div>';
+  }
+
+  if (isLoading) {
+    html += '<div class="loading"><div class="spinner"></div>Cargando inventario desde el backend...</div>';
+    app.innerHTML = html;
+    return;
+  }
+
+  var summaryItems = [
+    { key: "sin_stock", label: "Sin Stock", color: "var(--sin-stock)", icon: "X" },
+    { key: "critico", label: "Critico", color: "var(--critico)", icon: "!" },
+    { key: "bajo", label: "Bajo", color: "var(--bajo)", icon: "-" },
+    { key: "ok", label: "En Rango", color: "var(--ok)", icon: "OK" },
+    { key: "sobre", label: "Sobrestock", color: "var(--sobre)", icon: "+" },
+  ];
+  html += '<div class="summary">';
+  summaryItems.forEach(function(s) {
+    html += '<div class="summary-card" style="border:1px solid ' + s.color + '22">';
+    html += '<div class="summary-num" style="color:' + s.color + '">' + summary[s.key] + '</div>';
+    html += '<div class="summary-label" style="color:' + s.color + '">' + s.icon + ' ' + s.label + '</div>';
+    html += '</div>';
+  });
+  html += '</div>';
+
+  html += '<div class="controls">';
+  html += '<input type="text" id="searchInput" placeholder="Buscar producto o SKU..." value="' + search + '" oninput="search=this.value;render()">';
+  html += '<select id="whFilter" onchange="warehouseFilter=this.value;render()">';
+  html += '<option value="todos"' + (warehouseFilter === "todos" ? " selected" : "") + '>Todos los almacenes</option>';
+  var warehouses = Array.from(new Set(products.map(function(p){ return p.warehouse; }).filter(Boolean)));
+  warehouses.forEach(function(wh) {
+    html += '<option value="' + wh + '"' + (warehouseFilter === wh ? ' selected' : '') + '>' + wh + '</option>';
+  });
+  html += '</select>';
+  html += '<select id="catFilter" onchange="filter=this.value;render()">';
+  categories.forEach(function(c) {
+    html += '<option value="' + c + '"' + (filter === c ? " selected" : "") + '>' + (c === "todos" ? "Todas las categorias" : c) + '</option>';
+  });
+  html += '</select>';
+  html += '<select id="sortSelect" onchange="sortBy=this.value;render()">';
+  html += '<option value="status"' + (sortBy === "status" ? " selected" : "") + '>Ordenar: Urgencia</option>';
+  html += '<option value="name"' + (sortBy === "name" ? " selected" : "") + '>Ordenar: Nombre</option>';
+  html += '<option value="stock"' + (sortBy === "stock" ? " selected" : "") + '>Ordenar: Stock</option>';
+  html += '</select>';
+  html += '<button class="refresh-btn" onclick="fetchInventory()">Actualizar ahora</button>';
+  html += '<span class="product-count">' + filtered.length + ' productos</span>';
+  html += '</div>';
+
+  if (filtered.length === 0) {
+    html += '<div class="loading" style="padding:40px">No se encontraron productos' + (search ? " con esa busqueda" : "") + '.</div>';
+  } else {
+    html += '<div class="heatmap">';
+    filtered.forEach(function(p) {
+      var status = getStatus(Number(p.stock || 0), Number(p.min || 0), Number(p.max || 0));
+      var pct = getBarWidth(Number(p.stock || 0), Number(p.max || 0));
+      var minPct = getBarWidth(Number(p.min || 0), Number(p.max || 0));
+      var maxPct = getBarWidth(Number(p.max || 0), Number(p.max || 0));
+      var showGlow = status.level === "sin_stock" || status.level === "critico";
+
+      html += '<div class="product-card" style="background:' + status.bg + ';border:1px solid ' + status.color + '18" onclick="openEdit(\'' + p.id + '\')">';
+      if (showGlow) {
+        html += '<div class="glow" style="background:radial-gradient(circle,' + status.color + '15,transparent)"></div>';
+      }
+      html += '<div class="card-header"><div>';
+      html += '<div class="card-name">' + (p.name || 'Sin nombre') + '</div>';
+      html += '<div class="card-meta">' + (p.sku || '—') + ' · ' + (p.category || '—') + ' · <strong>' + (p.warehouse || '—') + '</strong></div>';
+      html += '</div>';
+      html += '<span class="card-badge" style="background:' + status.color + '15;color:' + status.color + '">' + status.label + '</span>';
+      html += '</div>';
+      html += '<div class="card-stock">';
+      html += '<span class="card-stock-num" style="color:' + status.color + '">' + Number(p.stock || 0) + '</span>';
+      html += '<span class="card-stock-range">/ ' + Number(p.min || 0) + '–' + Number(p.max || 0) + '</span>';
+      html += '</div>';
+      html += '<div class="bar-container">';
+      html += '<div class="bar-fill" style="width:' + pct + '%;background:linear-gradient(90deg,' + status.color + '88,' + status.color + ')"></div>';
+      html += '<div class="bar-marker" style="left:' + minPct + '%;background:#ffc04866"></div>';
+      html += '<div class="bar-marker" style="left:' + maxPct + '%;background:#74b9ff44"></div>';
+      html += '</div>';
+      html += '<div class="card-footer"><span>min ' + Number(p.min || 0) + ' · max ' + Number(p.max || 0) + '</span><span>click para editar rangos</span></div>';
+      html += '</div>';
+    });
+    html += '</div>';
+  }
+
+  if (editingProduct) {
+    var ep = products.find(function(p) { return String(p.id) === String(editingProduct); });
+    if (ep) {
+      html += '<div class="edit-overlay" onclick="closeEdit()">';
+      html += '<div class="edit-modal" onclick="event.stopPropagation()">';
+      html += '<h3>' + (ep.name || 'Sin nombre') + ' (' + (ep.warehouse || '—') + ')</h3>';
+      html += '<div class="edit-field"><label>Minimo</label>';
+      html += '<input type="number" id="editMin" value="' + Number(ep.min || 0) + '"></div>';
+      html += '<div class="edit-field"><label>Maximo</label>';
+      html += '<input type="number" id="editMax" value="' + Number(ep.max || 0) + '"></div>';
+      html += '<div class="edit-buttons">';
+      html += '<button class="btn-save" onclick="saveEdit(\'' + ep.id + '\')">Guardar</button>';
+      html += '<button class="btn-cancel" onclick="closeEdit()">Cancelar</button>';
+      html += '</div></div></div>';
+    }
+  }
+
+  app.innerHTML = html;
+}
+
+function openEdit(id) {
+  editingProduct = id;
+  render();
+}
+
+function closeEdit() {
+  editingProduct = null;
+  render();
+}
+
+function saveEdit(id) {
+  var minVal = Number(document.getElementById("editMin").value);
+  var maxVal = Number(document.getElementById("editMax").value);
+  var idx = products.findIndex(function(p) { return String(p.id) === String(id); });
+  if (idx !== -1) {
+    products[idx].min = minVal;
+    products[idx].max = maxVal;
+  }
+  editingProduct = null;
+  render();
+}
+
+if (checkConfig()) {
+  fetchInventory();
+  startTimer();
+} else {
+  isLoading = false;
+  render();
+}
+</script>
+</body>
+</html>
